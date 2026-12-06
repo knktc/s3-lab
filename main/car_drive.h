@@ -33,6 +33,7 @@ public:
     void SetEnabled(bool enabled);
     void SetSpeed(int speed_pct);
     void SetMotor(MotorId id, int speed_pct);
+    void SetDifferential(int left_pct, int right_pct, const std::string &action_label = "XBOX");
     void ExecuteCommand(const std::string &cmd, int speed_pct = -1);
     CarState GetState() const;
 

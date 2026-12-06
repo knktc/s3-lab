@@ -312,6 +312,7 @@ void St7789Display::SetRotation(uint8_t rotation)
 {
     xSemaphoreTake(mutex_, portMAX_DELAY);
     rotation_ = rotation % 4;
+    car_screen_active_ = false;
     ApplyRotationLocked();
     xSemaphoreGive(mutex_);
 }
@@ -348,6 +349,7 @@ void St7789Display::FillRectLocked(int x, int y, int w, int h, uint16_t rgb565)
 void St7789Display::FillColor(uint16_t rgb565)
 {
     xSemaphoreTake(mutex_, portMAX_DELAY);
+    car_screen_active_ = false;
     FillRectLocked(0, 0, width_, height_, rgb565);
     xSemaphoreGive(mutex_);
 }
@@ -355,6 +357,7 @@ void St7789Display::FillColor(uint16_t rgb565)
 void St7789Display::FillRect(int x, int y, int w, int h, uint16_t rgb565)
 {
     xSemaphoreTake(mutex_, portMAX_DELAY);
+    car_screen_active_ = false;
     FillRectLocked(x, y, w, h, rgb565);
     xSemaphoreGive(mutex_);
 }
@@ -362,6 +365,7 @@ void St7789Display::FillRect(int x, int y, int w, int h, uint16_t rgb565)
 void St7789Display::DrawTestPattern(TestPattern pattern)
 {
     xSemaphoreTake(mutex_, portMAX_DELAY);
+    car_screen_active_ = false;
     if (!panel_) {
         xSemaphoreGive(mutex_);
         return;
@@ -483,6 +487,7 @@ void St7789Display::ShowStatusScreen(const std::string &line1, const std::string
                                      const std::string &line3, uint16_t accent)
 {
     xSemaphoreTake(mutex_, portMAX_DELAY);
+    car_screen_active_ = false;
     FillRectLocked(0, 0, width_, height_, 0x0841); // 深蓝灰背景
     FillRectLocked(0, 0, width_, 6, accent);
     FillRectLocked(0, height_ - 6, width_, 6, accent);
@@ -495,6 +500,11 @@ void St7789Display::ShowStatusScreen(const std::string &line1, const std::string
     if (!line3.empty()) {
         DrawText(16, 148, line3, 0xBDF7, 0x0841, 2);
     }
+}
+
+static int SignOf(int v)
+{
+    return (v > 0) ? 1 : (v < 0 ? -1 : 0);
 }
 
 void St7789Display::ShowCarStatus(const std::string &action, int speed, bool enabled,
@@ -514,22 +524,40 @@ void St7789Display::ShowCarStatus(const std::string &action, int speed, bool ena
     }
 
     const uint16_t bg = 0x0841;
+    bool full_redraw = !car_screen_active_;
+
     xSemaphoreTake(mutex_, portMAX_DELAY);
     int w = width_;
     int h = height_;
-    FillRectLocked(0, 0, w, h, bg);
-    FillRectLocked(0, 0, w, 6, accent);
-    FillRectLocked(0, h - 6, w, 6, accent);
+    if (full_redraw) {
+        FillRectLocked(0, 0, w, h, bg);
+    }
+    if (full_redraw || action != prev_car_action_ || enabled != prev_car_enabled_) {
+        FillRectLocked(0, 0, w, 6, accent);
+        FillRectLocked(0, h - 6, w, 6, accent);
+    }
     xSemaphoreGive(mutex_);
 
-    DrawText(14, 16, "4WD CAR", 0x94B2, bg, 2);
-    DrawText(14, 42, action, accent, bg, 3);
+    if (full_redraw) {
+        DrawText(14, 16, "4WD CAR", 0x94B2, bg, 2);
+    }
 
-    char info[40];
-    std::snprintf(info, sizeof(info), "SPD:%3d%%  EN:%s", speed, enabled ? "ON" : "OFF");
-    DrawText(14, 76, info, 0xFFFF, bg, 2);
+    if (full_redraw || action != prev_car_action_ || enabled != prev_car_enabled_) {
+        char act_buf[16];
+        std::snprintf(act_buf, sizeof(act_buf), "%-9s", action.c_str());
+        DrawText(14, 42, act_buf, accent, bg, 3);
+        prev_car_action_ = action;
+    }
 
-    // 4 个车轮状态卡片 (2x2 网格)
+    if (full_redraw || speed != prev_car_speed_ || enabled != prev_car_enabled_) {
+        char info[40];
+        std::snprintf(info, sizeof(info), "SPD:%3d%%  EN:%-3s", speed, enabled ? "ON" : "OFF");
+        DrawText(14, 76, info, 0xFFFF, bg, 2);
+        prev_car_speed_ = speed;
+        prev_car_enabled_ = enabled;
+    }
+
+    // 4 个车轮状态卡片 (2x2 网格)，仅局部刷新发生变化的轮子
     const int pad = 12;
     const int top_y = 108;
     const int box_w = (w - pad * 3) / 2;
@@ -548,7 +576,13 @@ void St7789Display::ShowCarStatus(const std::string &action, int speed, bool ena
         {"RR", rr, 1, 1},
     };
 
-    for (const auto &wb : wheels) {
+    for (int i = 0; i < 4; ++i) {
+        const auto &wb = wheels[i];
+        int prev_val = prev_car_wheels_[i];
+        if (!full_redraw && wb.val == prev_val) {
+            continue;
+        }
+
         int bx = pad + wb.col * (box_w + pad);
         int by = top_y + wb.row * (box_h + pad);
         uint16_t card_bg = 0x18E3;
@@ -560,12 +594,27 @@ void St7789Display::ShowCarStatus(const std::string &action, int speed, bool ena
             card_bg = 0x4100; // 深橙红
             val_fg = 0xFD20;
         }
-        FillRect(bx, by, box_w, box_h, card_bg);
-        DrawText(bx + 8, by + 8, wb.label, 0xFFFF, card_bg, 2);
+
+        // 仅在首次绘制或正/反/停状态(背景色)切换时重绘卡片底色，避免闪烁
+        if (full_redraw || SignOf(wb.val) != SignOf(prev_val)) {
+            xSemaphoreTake(mutex_, portMAX_DELAY);
+            FillRectLocked(bx, by, box_w, box_h, card_bg);
+            xSemaphoreGive(mutex_);
+            DrawText(bx + 8, by + 8, wb.label, 0xFFFF, card_bg, 2);
+        }
+
         char vbuf[16];
-        std::snprintf(vbuf, sizeof(vbuf), "%+d%%", wb.val);
-        DrawText(bx + 8, by + 32, wb.val == 0 ? "0%" : vbuf, val_fg, card_bg, 2);
+        if (wb.val == 0) {
+            std::snprintf(vbuf, sizeof(vbuf), "0%%    ");
+        } else {
+            std::snprintf(vbuf, sizeof(vbuf), "%+d%%   ", wb.val);
+        }
+        vbuf[6] = '\0';
+        DrawText(bx + 8, by + 32, vbuf, val_fg, card_bg, 2);
+        prev_car_wheels_[i] = wb.val;
     }
+
+    car_screen_active_ = true;
 }
 
 DisplayState St7789Display::GetState() const

@@ -75,4 +75,11 @@ private:
     uint8_t rotation_ = 0;
     bool invert_ = true;
     bool power_on_ = true;
+
+    // 局部刷新缓存，消除四驱仪表盘闪烁
+    bool car_screen_active_ = false;
+    std::string prev_car_action_;
+    int prev_car_speed_ = -1;
+    bool prev_car_enabled_ = false;
+    int prev_car_wheels_[4] = {999, 999, 999, 999};
 };

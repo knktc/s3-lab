@@ -104,6 +104,7 @@ static const char INDEX_HTML[] = R"HTML(<!DOCTYPE html>
         <div class="status-item">当前动作<b id="carAction">STOP</b></div>
         <div class="status-item">目标速度<b id="carSpeed">60%</b></div>
         <div class="status-item">驱动使能 (STBY)<b id="carEn">ON</b></div>
+        <div class="status-item">Xbox 手柄 (BLE)<b id="xboxStatus">扫描中...</b></div>
         <div class="status-item">Wi-Fi SSID<b id="carSsid">-</b></div>
       </div>
     </div>
@@ -305,6 +306,11 @@ async function refreshStatus() {
       document.getElementById('wFR').textContent = (d.car.fr > 0 ? '+' : '') + d.car.fr + '%';
       document.getElementById('wRL').textContent = (d.car.rl > 0 ? '+' : '') + d.car.rl + '%';
       document.getElementById('wRR').textContent = (d.car.rr > 0 ? '+' : '') + d.car.rr + '%';
+    }
+    if (d.xbox) {
+      const el = document.getElementById('xboxStatus');
+      if (d.xbox.connected) el.textContent = '已连接 (' + (d.xbox.name || 'Xbox') + ')';
+      else el.textContent = d.xbox.scanning ? 'BLE 扫描中...' : '未连接';
     }
   } catch (e) {}
 }

@@ -205,6 +205,21 @@ void CarDrive::SetMotor(MotorId id, int speed_pct)
     xSemaphoreGive(mutex_);
 }
 
+void CarDrive::SetDifferential(int left_pct, int right_pct, const std::string &action_label)
+{
+    xSemaphoreTake(mutex_, portMAX_DELAY);
+    if (!enabled_ && (left_pct != 0 || right_pct != 0)) {
+        enabled_ = true;
+        gpio_set_level(PIN_MOTOR_STBY, 1);
+    }
+    ApplyMotorLocked(motors_[0], left_pct, false);
+    ApplyMotorLocked(motors_[2], left_pct, false);
+    ApplyMotorLocked(motors_[1], right_pct, false);
+    ApplyMotorLocked(motors_[3], right_pct, false);
+    action_ = action_label;
+    xSemaphoreGive(mutex_);
+}
+
 void CarDrive::ExecuteCommand(const std::string &cmd, int speed_pct)
 {
     xSemaphoreTake(mutex_, portMAX_DELAY);

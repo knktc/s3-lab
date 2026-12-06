@@ -18,6 +18,7 @@
 #include "car_drive.h"
 #include "st7789_display.h"
 #include "web_server.h"
+#include "xbox_controller.h"
 
 static const char *TAG = "s3_lab";
 
@@ -109,8 +110,10 @@ extern "C" void app_main(void)
 
     auto &display = St7789Display::GetInstance();
     if (display.Init() == ESP_OK) {
-        display.ShowStatusScreen("S3-LAB", "ST7789 Ready", "Starting Wi-Fi...", 0x38BF);
+        display.ShowStatusScreen("S3-LAB", "ST7789 Ready", "Starting Wi-Fi/BLE...", 0x38BF);
     }
+
+    XboxController::GetInstance().Init();
 
     s_ui_queue = xQueueCreate(8, sizeof(WifiUiMessage));
     xTaskCreate(UiEventTask, "ui_evt", 6144, nullptr, 5, nullptr);

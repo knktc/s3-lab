@@ -15,6 +15,7 @@
 #include "car_drive.h"
 #include "st7789_display.h"
 #include "web_ui.h"
+#include "xbox_controller.h"
 
 static const char *TAG = "web_srv";
 
@@ -57,6 +58,13 @@ static esp_err_t handle_status(httpd_req_t *req)
     cJSON_AddNumberToObject(car_obj, "rl", car.rl);
     cJSON_AddNumberToObject(car_obj, "rr", car.rr);
     cJSON_AddItemToObject(root, "car", car_obj);
+
+    XboxState xb = XboxController::GetInstance().GetState();
+    cJSON *xb_obj = cJSON_CreateObject();
+    cJSON_AddBoolToObject(xb_obj, "connected", xb.connected);
+    cJSON_AddBoolToObject(xb_obj, "scanning", xb.scanning);
+    cJSON_AddStringToObject(xb_obj, "name", xb.device_name.c_str());
+    cJSON_AddItemToObject(root, "xbox", xb_obj);
 
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
